@@ -73,22 +73,25 @@ async function renderAccounts() {
     const card = element('article', 'account'); card.dataset.id = account.id;
     const top = element('div', 'account-top'), info = element('div', 'account-info');
     info.append(element('strong', '', account.issuer || 'TOTP 账号'), element('p', '', account.username));
+    info.title = `${account.issuer || 'TOTP 账号'} · ${account.username}`;
     top.append(element('span', 'avatar', (account.issuer || account.username).slice(0, 1).toUpperCase()), info,
       button(account.pinned ? '★' : '☆', `icon-button pin ${account.pinned ? 'active' : ''}`, account.pinned ? '取消置顶' : '置顶', async () => { await request('SAVE', { account: { ...account, pinned: !account.pinned } }); await refresh(); }));
     const row = element('div', 'code-row');
     const code = button('••• •••', 'code', `复制 ${account.issuer || account.username} 验证码`, async () => { await navigator.clipboard.writeText(await generateTOTP(account)); toast('验证码已复制'); });
     row.append(code, element('span', 'remaining'));
-    card.append(top, row, element('span', 'copy-hint', '点击验证码复制'));
+    card.append(top);
     const tags = element('div', 'tags');
     [account.folder, ...account.labels].filter(Boolean).forEach(label => tags.append(element('span', 'tag', label)));
-    card.append(tags);
+    tags.title = [account.folder, ...account.labels].filter(Boolean).join(' · ');
     const actions = element('div', 'account-actions');
     actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)), button('删除', 'danger', `删除 ${account.issuer || account.username}`, async () => {
       if (!confirm('删除此账号？请确认你已保留密钥或备份。')) return;
       await request('DELETE', { id: account.id }); codeCache.delete(account.id); await refresh(); toast('账号已删除');
     }));
+    row.append(actions); card.append(row);
+    if (tags.children.length) card.append(tags);
     const progress = element('div', 'progress'); progress.append(element('div', ''));
-    card.append(actions, progress); list.append(card);
+    card.append(progress); list.append(card);
   }
   await tick();
 }
