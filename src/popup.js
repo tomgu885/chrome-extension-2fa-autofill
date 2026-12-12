@@ -68,7 +68,16 @@ async function refresh() {
     const node = button(label, value === folder ? 'selected' : '', label, async () => { folder = value; await refresh(); });
     return node;
   }));
-  $('#group-list').replaceChildren(...state.groups.map(group => button(group, folder === `group:${group}` ? 'selected' : '', `分组：${group}`, async () => { folder = `group:${group}`; await refresh(); })));
+  const groupCounts = new Map();
+  for (const account of state.vault.accounts) {
+    groupCounts.set(account.folder, (groupCounts.get(account.folder) ?? 0) + 1);
+  }
+  $('#group-list').replaceChildren(...state.groups.map(group => {
+    const value = `group:${group}`, count = `(${groupCounts.get(group) ?? 0})`;
+    const node = button(count, folder === value ? 'selected' : '', `分组：${group}${count}`, async () => { folder = value; await refresh(); });
+    node.prepend(element('span', 'group-name', group));
+    return node;
+  }));
   const permissions = $('#permission-list'); permissions.replaceChildren();
   for (const origin of state.origins) {
     const row = element('div', 'permission'); row.append(element('span', '', origin));

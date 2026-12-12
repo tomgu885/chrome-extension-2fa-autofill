@@ -81,7 +81,7 @@ try {
     await ui.locator('#add-group').click();
     await ui.locator('#group-name').fill(name);
     await ui.getByRole('button', { name: '创建分组', exact: true }).click();
-    await ui.getByRole('button', { name: '分组：' + name, exact: true }).waitFor();
+    await ui.getByRole('button', { name: `分组：${name}(0)`, exact: true }).waitFor();
   }
   verify((await call('STATE')).groups.includes('空分组') && (await call('STATE')).vault.accounts.length === 0, 'Empty group creation failed');
   await ui.locator('#add-account').click();
@@ -312,7 +312,7 @@ try {
   await ui.getByRole('button', { name: '账号', exact: true }).click();
   await ui.locator('#add-group').click(); await ui.locator('#group-name').fill('批量组');
   await ui.getByRole('button', { name: '创建分组', exact: true }).click();
-  await ui.getByRole('button', { name: '分组：批量组', exact: true }).waitFor();
+  await ui.getByRole('button', { name: '分组：批量组(0)', exact: true }).waitFor();
   const groupBefore = (await call('STATE')).vault.accounts;
   for (const message of [
     { type: 'GROUP_MANY', ids: [], folder: '批量组' },
@@ -343,7 +343,9 @@ try {
     const selected = ['upload@example.invalid', 'paste@example.invalid'].includes(account.username);
     return account.folder === (selected ? '批量组' : before.folder) && JSON.stringify({ ...account, folder: before.folder }) === JSON.stringify(before);
   }), 'Batch grouping changed the wrong accounts or TOTP data');
-  await ui.getByRole('button', { name: '分组：批量组', exact: true }).click();
+  const batchGroup = ui.getByRole('button', { name: '分组：批量组(2)', exact: true });
+  verify(await batchGroup.textContent() === '批量组(2)', 'Group count did not reflect both moved accounts');
+  await batchGroup.click();
   await ui.waitForFunction(() => document.querySelectorAll('.account').length === 2);
   verify(await ui.locator('.account').count() === 2 && (await ui.locator('.account-group').allTextContents()).every(x => x === '批量组'), 'Group filter or right-hand group badges incorrect');
   await ui.getByRole('button', { name: '全部(6)', exact: true }).click();
@@ -351,6 +353,7 @@ try {
   await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
   await ui.locator('#bulk-group-select').selectOption(''); await ui.locator('#apply-group').click(); await ui.waitForFunction(() => !document.querySelector('#apply-group').disabled);
   await ui.waitForFunction(() => document.querySelector('#bulk-group-bar').hidden);
+  await ui.getByRole('button', { name: '分组：批量组(1)', exact: true }).waitFor();
   const uploadedCard = ui.locator('.account').filter({ hasText: 'upload@example.invalid' });
   verify(await uploadedCard.locator('.account-group').textContent() === '未分组', 'Batch grouping could not clear an account group');
   await uploadedCard.getByRole('button', { name: '编辑 Image fixture', exact: true }).click();
@@ -454,6 +457,8 @@ try {
   const deletionDiagnostics = { count: deletionCount, storage: await worker.evaluate(() => ({ writes: globalThis.__bulkVaultWrites, error: globalThis.__bulkStorageError ?? null })), notice: await ui.locator('#toast').textContent() };
   verify(deletionCount === 4, 'Confirmed bulk deletion failed: ' + JSON.stringify(deletionDiagnostics));
   await ui.getByRole('button', { name: '全部(4)', exact: true }).waitFor();
+  await ui.getByRole('button', { name: '分组：批量组(0)', exact: true }).waitFor();
+  checks.push('group counts update after moving, ungrouping and deleting accounts, including empty groups');
   const bulkAfter = (await call('STATE')).vault.accounts;
   const expectedIds = bulkBefore.filter(x => !['upload@example.invalid', 'paste@example.invalid'].includes(x.username)).map(x => x.id).sort();
   verify(JSON.stringify(bulkAfter.map(x => x.id).sort()) === JSON.stringify(expectedIds), 'Bulk delete removed the wrong accounts');
