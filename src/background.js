@@ -74,6 +74,7 @@ async function handleUI(message) {
     case 'SAVE': {
       const account = validateAccount(message.account);
       const index = vault.accounts.findIndex(x => x.id === account.id);
+      if (index >= 0 && message.account.pinned === undefined) account.pinned = vault.accounts[index].pinned;
       if (index < 0) vault.accounts.push(account); else vault.accounts[index] = account;
       vault.groups = listGroups(vault);
       await saveVault(vault); return null;

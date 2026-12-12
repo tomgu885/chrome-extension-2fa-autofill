@@ -13,7 +13,13 @@ globalThis.chrome = {
     try {
       switch (message.type) {
         case 'STATE': groups = listGroups({ ...vault, groups }); data = { vault, settings, origins: ['https://github.com/*'], groups: listGroups({ ...vault, groups }), lastGroup }; break;
-        case 'SAVE': { const item = validateAccount(message.account); vault.accounts = [...vault.accounts.filter(x => x.id !== item.id), item]; break; }
+        case 'SAVE': {
+          const item = validateAccount(message.account);
+          const existing = vault.accounts.find(x => x.id === item.id);
+          if (existing && message.account.pinned === undefined) item.pinned = existing.pinned;
+          vault.accounts = [...vault.accounts.filter(x => x.id !== item.id), item];
+          break;
+        }
         case 'DELETE': vault.accounts = vault.accounts.filter(x => x.id !== message.id); break;
         case 'DELETE_MANY': { const before = vault.accounts.length; vault.accounts = vault.accounts.filter(x => !message.ids.includes(x.id)); data = { deleted: before - vault.accounts.length }; break; }
         case 'ADD_GROUP': { const name = validateGroupName(message.name); groups = [...new Set([...groups, name])]; data = { name }; break; }

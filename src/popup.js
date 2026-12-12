@@ -1,4 +1,4 @@
-import { validateAccount, normalizeHost } from './model.js';
+import { normalizeHost } from './model.js';
 import { generateTOTP } from './totp.js';
 import { parseImport } from './import.js';
 import { readQRImages } from './qr.js';
@@ -153,7 +153,12 @@ $('#account-form').addEventListener('submit', async event => {
   const data = Object.fromEntries(new FormData(form));
   const submit = form.querySelector('[type=submit]'); submit.disabled = true;
   try {
-    const account = validateAccount({ ...data, domains: String(data.domains).split(/[,，]/).filter(x => x.trim()), labels: String(data.labels).split(/[,，]/).filter(x => x.trim()), pinned: data.pinned === 'on', allowWithoutUsername: data.allowWithoutUsername === 'on' });
+    const account = {
+      ...data,
+      domains: String(data.domains).split(/[,，]/).filter(x => x.trim()),
+      labels: String(data.labels).split(/[,，]/).filter(x => x.trim()),
+      allowWithoutUsername: data.allowWithoutUsername === 'on',
+    };
     await request('SAVE', { account }); $('#account-dialog').close(); form.reset(); await refresh(); toast('账号已保存');
   } catch (error) { $('#editor-error').textContent = safeError(error); }
   finally { submit.disabled = false; }

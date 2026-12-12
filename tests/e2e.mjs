@@ -85,6 +85,8 @@ try {
   }
   verify((await call('STATE')).groups.includes('空分组') && (await call('STATE')).vault.accounts.length === 0, 'Empty group creation failed');
   await ui.locator('#add-account').click();
+  verify(await ui.getByLabel('TOTP 密钥', { exact: true }).getAttribute('type') === 'text', 'Account editor did not show the TOTP key as text');
+  verify(await ui.locator('#account-form [name=pinned]').count() === 0, 'Account editor still has a favorite checkbox');
   await ui.locator('[name=issuer]').fill('Local fixture');
   await ui.locator('[name=username]').fill('alice@example.com');
   await ui.locator('[name=secret]').fill(SECRET);
@@ -97,6 +99,11 @@ try {
   verify((await call('STATE')).vault.accounts.length === 1, 'Account save did not persist');
   await ui.locator('.pin').click();
   await ui.waitForFunction(() => document.querySelector('.pin')?.classList.contains('active'));
+  await ui.getByRole('button', { name: '编辑 Local fixture', exact: true }).click();
+  await ui.locator('[name=labels]').fill('RFC, 自动填充, 编辑测试');
+  await ui.getByRole('button', { name: '保存账号', exact: true }).click();
+  await ui.locator('.tag').filter({ hasText: '编辑测试' }).waitFor();
+  verify((await call('STATE')).vault.accounts[0].pinned, 'Saving account edits removed its favorite status');
   await ui.locator('#search').fill('no-such-account');
   await ui.locator('#empty').waitFor({ state: 'visible' });
   await ui.locator('#search').fill('');
