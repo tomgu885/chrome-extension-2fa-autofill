@@ -27,24 +27,28 @@ test('tagged releases require the same stable version in the package and manifes
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
-test('release preparation preserves tested bytes and supports future versions without rewriting links', async () => {
+test('release preparation keeps one versioned ZIP and rejects a mismatched build digest', async () => {
   const folder = await mkdtemp(`${tmpdir()}/authenticator-release-`);
   try {
     // Small public fixture: prepare-release preserves an opaque archive byte for byte.
     const fixture = new Uint8Array([80, 75, 5, 6, ...new Array(18).fill(0)]);
     const digest = createHash('sha256').update(fixture).digest('hex');
-    for (const version of ['1.0.1', '2.3.4']) {
+    for (const version of ['1.0.6', '2.3.4']) {
       await writeFile(`${folder}/local-authenticator-${version}.zip`, fixture);
       execFileSync(process.execPath, [`${root}scripts/prepare-release.mjs`, version, folder], { env: { ...process.env, EXPECTED_DIGEST: `sha256:${digest}` }, stdio: 'pipe' });
-      assert.deepEqual(new Uint8Array(await readFile(`${folder}/local-authenticator.zip`)), fixture);
+      assert.deepEqual(new Uint8Array(await readFile(`${folder}/local-authenticator-${version}.zip`)), fixture);
+      await assert.rejects(access(`${folder}/local-authenticator.zip`));
       const sums = await readFile(`${folder}/SHA256SUMS.txt`, 'utf8');
-      assert.ok(sums.includes(`${digest}  local-authenticator-${version}.zip\n`));
-      assert.ok(sums.includes(`${digest}  local-authenticator.zip\n`));
-      assert.ok((await readFile(`${folder}/release-notes.md`, 'utf8')).includes(`/blob/v${version}/README.md`));
+      assert.equal(sums, `${digest}  local-authenticator-${version}.zip\n`);
+      const notes = await readFile(`${folder}/release-notes.md`, 'utf8');
+      assert.ok(notes.includes(`/blob/v${version}/README.md`));
+      assert.ok(notes.includes(`local-authenticator-${version}.zip`));
+      assert.doesNotMatch(notes, /local-authenticator\.zip/);
     }
-    await rm(`${folder}/local-authenticator.zip`);
+    await rm(`${folder}/SHA256SUMS.txt`); await rm(`${folder}/release-notes.md`);
     const invalid = spawnSync(process.execPath, [`${root}scripts/prepare-release.mjs`, '2.3.4', folder], { env: { ...process.env, EXPECTED_DIGEST: '0'.repeat(64) }, stdio: 'pipe' });
     assert.notEqual(invalid.status, 0);
-    await assert.rejects(access(`${folder}/local-authenticator.zip`));
+    await assert.rejects(access(`${folder}/SHA256SUMS.txt`));
+    await assert.rejects(access(`${folder}/release-notes.md`));
   } finally { await rm(folder, { recursive: true, force: true }); }
 });

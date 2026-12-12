@@ -10,13 +10,13 @@
 
 ### 方式一：使用已构建的安装包
 
-**[下载最新正式版安装包（ZIP，无需登录 GitHub）](https://github.com/tomgu885/chrome-extension-2fa-autofill/releases/latest/download/local-authenticator.zip)** · [查看最新正式版](https://github.com/tomgu885/chrome-extension-2fa-autofill/releases/latest)
+**[下载最新正式版（进入 Releases，无需登录 GitHub）](https://github.com/tomgu885/chrome-extension-2fa-autofill/releases/latest)**
 
-安装包通过 GitHub Releases 提供，无需在本机安装 Node.js 或 Git，也不受 Actions 构建产物 30 天保留期限制。上方直链自动跟随最新正式版。发布页面 **Assets** 同时提供 `local-authenticator.zip` 和带版本号的 ZIP，两者内容一致。不要选择自动生成的 **Source code (zip)** 或 **Source code (tar.gz)**，它们是需要构建的源码包。
+安装包通过 GitHub Releases 提供，无需在本机安装 Node.js 或 Git，也不受 Actions 构建产物 30 天保留期限制。上方入口自动进入最新正式版发布页，请在 **Assets** 下载带版本号的 `local-authenticator-<版本号>.zip`。不要选择自动生成的 **Source code (zip)** 或 **Source code (tar.gz)**，它们是需要构建的源码包。
 
 下载后按以下步骤安装：
 
-1. 将 `local-authenticator.zip` 安装包解压到一个准备长期保留的文件夹。
+1. 将下载的 `local-authenticator-<版本号>.zip` 安装包解压到一个准备长期保留的文件夹。
 2. 在 Chrome 地址栏输入 `chrome://extensions` 并打开。
 3. 打开右上角的「开发者模式」。
 4. 点击「加载已解压的扩展程序」，选择解压后**直接包含 `manifest.json`** 的文件夹。
@@ -62,23 +62,22 @@ GitHub 执行构建和测试，无需 Chrome Web Store 发布，也无需配置�
 
 维护者发布新版本时：
 
-1. 同步更新 `package.json`、`package-lock.json` 和 `src/manifest.json` 的版本号，并提交、推送版本改动。例如使用 `npm version 1.0.5 --no-git-tag-version` 更新 npm 文件，再将 manifest 版本改为 `1.0.5`。
+1. 同步更新 `package.json`、`package-lock.json` 和 `src/manifest.json` 的版本号，并提交、推送版本改动。例如使用 `npm version 1.0.6 --no-git-tag-version` 更新 npm 文件，再将 manifest 版本改为 `1.0.6`。
 2. 在包含版本改动及本工作流的提交上创建并推送 tag：
 
 ```sh
-git tag v1.0.5
-git push origin v1.0.5
+git tag v1.0.6
+git push origin v1.0.6
 ```
 
-上面的 `1.0.5` 是示例，请替换为本次实际版本。tag 必须采用 `vX.Y.Z` 格式，并与 package 和 manifest 中的版本完全一致；不匹配时构建会终止。当前流程用于稳定版本，不发布带 `-beta` 等后缀的预发布版本。
+上面的 `1.0.6` 是示例，请替换为本次实际版本。tag 必须采用 `vX.Y.Z` 格式，并与 package 和 manifest 中的版本完全一致；不匹配时构建会终止。当前流程用于稳定版本，不发布带 `-beta` 等后缀的预发布版本。
 
 工作流先完成测试、类型检查、构建、Chromium 端到端测试和 ZIP 完整性检查，再下载并核对同一次运行的构建产物，自动创建对应 tag 的 GitHub Release，附上：
 
 - `local-authenticator-<版本号>.zip`：固定版本安装包。
-- `local-authenticator.zip`：与固定版本包内容一致，用于 README 的最新版本直链。
-- `SHA256SUMS.txt`：两个安装包的 SHA-256 校验值。
+- `SHA256SUMS.txt`：该安装包的 SHA-256 校验值。
 
-发布完成后，该 Release 标记为最新正式版，README 与安装说明中的 `releases/latest/download/local-authenticator.zip` 会自动指向新版本，无需再次修改文档或提交机器人改动。工作流不会覆盖已有 Release；已发布的版本请使用新的版本号继续发布。
+发布完成后，该 Release 标记为最新正式版，README 与安装说明中的 `releases/latest` 入口会自动指向新发布页，无需再次修改链接或提交机器人改动。进入页面后，在 **Assets** 下载带版本号的 ZIP。工作流仅发布该 ZIP 与校验文件，不会覆盖已有 Release；已发布的版本请使用新的版本号继续发布。
 
 ## 使用
 

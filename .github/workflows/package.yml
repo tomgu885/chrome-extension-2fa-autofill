@@ -110,7 +110,7 @@ jobs:
           mkdir -p artifacts/release
           gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "artifacts/release/local-authenticator-$VERSION.zip"
 
-      - name: Prepare versioned ZIP, latest ZIP, checksums, and release notes
+      - name: Prepare versioned ZIP, checksums, and release notes
         env:
           EXPECTED_DIGEST: ${{ needs.package.outputs.artifact-digest }}
         run: node scripts/prepare-release.mjs "$VERSION" artifacts/release
@@ -121,7 +121,6 @@ jobs:
         run: |
           gh release create "$RELEASE_TAG" \
             "artifacts/release/local-authenticator-$VERSION.zip" \
-            artifacts/release/local-authenticator.zip \
             artifacts/release/SHA256SUMS.txt \
             --verify-tag \
             --title "本地验证器 $RELEASE_TAG" \
