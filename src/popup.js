@@ -105,15 +105,24 @@ async function renderAccounts() {
       top.append(select);
     }
     const row = element('div', 'code-row');
-    const code = button('••• •••', 'code', `复制 ${account.issuer || account.username} 验证码`, async () => { await navigator.clipboard.writeText(await generateTOTP(account)); toast('验证码已复制'); });
+    const zeros = '0'.repeat(account.digits / 2);
+    const code = deleteMode
+      ? element('span', 'code', `${zeros} ${zeros}`)
+      : button('••• •••', 'code', `复制 ${account.issuer || account.username} 验证码`, async () => {
+        await navigator.clipboard.writeText(await generateTOTP(account));
+        toast('验证码已复制');
+      });
     row.append(code, element('span', 'remaining'));
     card.append(top);
     const tags = element('div', 'tags');
     account.labels.forEach(label => tags.append(element('span', 'tag', label)));
     tags.title = account.labels.join(' · ');
-    const actions = element('div', 'account-actions');
-    actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)));
-    row.append(actions); card.append(row);
+    if (!deleteMode) {
+      const actions = element('div', 'account-actions');
+      actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)));
+      row.append(actions);
+    }
+    card.append(row);
     if (tags.children.length) card.append(tags);
     const progress = element('div', 'progress'); progress.append(element('div', ''));
     card.append(progress); list.append(card);
@@ -125,13 +134,17 @@ async function tick() {
   for (const card of $$('.account')) {
     const account = state.vault.accounts.find(x => x.id === card.dataset.id);
     if (!account) continue;
-    const period = Math.floor(Date.now() / 1000 / account.period);
-    let cached = codeCache.get(account.id);
-    if (!cached || cached.period !== period || cached.secret !== account.secret || cached.algorithm !== account.algorithm || cached.digits !== account.digits) {
-      cached = { period, secret: account.secret, algorithm: account.algorithm, digits: account.digits, code: await generateTOTP(account) }; codeCache.set(account.id, cached);
+    const code = card.querySelector('button.code');
+    if (code) {
+      const period = Math.floor(Date.now() / 1000 / account.period);
+      let cached = codeCache.get(account.id);
+      if (!cached || cached.period !== period || cached.secret !== account.secret || cached.algorithm !== account.algorithm || cached.digits !== account.digits) {
+        cached = { period, secret: account.secret, algorithm: account.algorithm, digits: account.digits, code: await generateTOTP(account) };
+        codeCache.set(account.id, cached);
+      }
+      code.textContent = cached.code.slice(0, cached.code.length / 2) + ' ' + cached.code.slice(cached.code.length / 2);
     }
     const seconds = account.period - Math.floor(Date.now() / 1000) % account.period;
-    card.querySelector('.code').textContent = cached.code.slice(0, cached.code.length / 2) + ' ' + cached.code.slice(cached.code.length / 2);
     card.querySelector('.remaining').textContent = `${seconds}s`;
     /** @type {HTMLElement} */ (card.querySelector('.progress div')).style.width = `${seconds / account.period * 100}%`;
   }

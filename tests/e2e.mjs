@@ -239,7 +239,9 @@ try {
 
   const imageURI = username => {
     const uri = new URL(otpURI); uri.pathname = `/Image fixture:${username}`;
-    uri.searchParams.set('issuer', 'Image fixture'); return uri.toString();
+    uri.searchParams.set('issuer', 'Image fixture');
+    uri.searchParams.set('digits', '8');
+    return uri.toString();
   };
   const uploadedPNG = await QRCode.toBuffer(imageURI('upload@example.invalid'), { width: 640, color: { light: '#00000000' } });
   await ui.getByRole('button', { name: '导入', exact: true }).click();
@@ -404,8 +406,16 @@ try {
   await ui.locator('#delete-accounts').click();
   verify(await ui.locator('.select-account').count() === 6 && await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'true', 'Delete mode did not expose checkboxes');
   verify(await ui.locator('#delete-accounts').textContent() === '删除(0)', 'Zero selection count missing');
+  const countdown = await ui.locator('.remaining').first().textContent();
+  await ui.waitForFunction(before => document.querySelector('.remaining').textContent !== before, countdown);
+  const maskedCodes = await ui.locator('.account .code').allTextContents();
+  verify(maskedCodes.length === 6 && maskedCodes.every(code => ['000 000', '0000 0000'].includes(code)), 'Delete mode exposed an account code after a refresh tick');
+  verify(maskedCodes.includes('000 000') && maskedCodes.includes('0000 0000'), 'Delete mode did not preserve six- and eight-digit layouts');
+  verify(await ui.locator('.account button.code, .account-actions button').count() === 0, 'Delete mode still offers copy or edit');
   await ui.locator('#delete-accounts').click();
   verify(await ui.locator('.select-account').count() === 0 && await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'false', 'Zero-selection second click did not exit delete mode');
+  await ui.waitForFunction(() => [...document.querySelectorAll('button.code')].some(code => /[1-9]/.test(code.textContent)));
+  verify(await ui.locator('.account button.code').count() === 6 && await ui.locator('.account-actions button').count() === 6, 'Leaving delete mode did not restore copy and edit');
   await ui.locator('#delete-accounts').click();
   await ui.getByRole('button', { name: '导入', exact: true }).click();
   verify(await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'false', 'Leaving accounts did not reset delete mode');
