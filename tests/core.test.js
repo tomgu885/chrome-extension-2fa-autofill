@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateAccount, decodeBase32, encodeBase32, normalizeHost, matchAccount, validateVault, mergeAccounts } from '../src/model.js';
+import { validateAccount, decodeBase32, encodeBase32, normalizeHost, matchAccount, validateVault, mergeAccounts, listGroups, validateGroupName } from '../src/model.js';
 import { generateTOTP } from '../src/totp.js';
 import { parseImport, parseMigration } from '../src/import.js';
 import { createBackup, openBackup } from '../src/encryption.js';
@@ -110,4 +110,18 @@ test('encrypted backups round trip, randomize, and reject wrong passwords and ta
   await assert.rejects(openBackup({ ...backup, ciphertext: (backup.ciphertext[0] === 'A' ? 'B' : 'A') + backup.ciphertext.slice(1) }, password));
   await assert.rejects(openBackup({ ...backup, iterations: 1 }, password));
   await assert.rejects(createBackup(vault, 'short'));
+});
+
+test('groups retain legacy folders and empty groups through local encrypted backups', async () => {
+  const legacy = { version: 1, accounts: [make({ folder: '旧分组' })] };
+  assert.deepEqual(validateVault(legacy), legacy);
+  assert.deepEqual(listGroups(legacy), ['旧分组']);
+  assert.equal(validateGroupName('  工作  '), '工作');
+  for (const invalid of ['', '  ', null, 1]) assert.throws(() => validateGroupName(invalid));
+  for (const groups of ['invalid', [null], [' ']]) assert.throws(() => validateVault({ ...legacy, groups }));
+  const vault = validateVault({ ...legacy, groups: ['空分组', '空分组'] });
+  assert.equal(vault.groups.length, 2);
+  assert.ok(vault.groups.includes('空分组') && vault.groups.includes('旧分组'));
+  const restored = await openBackup(await createBackup(vault, 'public-group-backup-passphrase'), 'public-group-backup-passphrase');
+  assert.deepEqual(restored, vault);
 });

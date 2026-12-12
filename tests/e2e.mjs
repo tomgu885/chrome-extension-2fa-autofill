@@ -77,12 +77,19 @@ try {
     const response = await ui.evaluate(message => chrome.runtime.sendMessage(message), { type, ...data });
     verify(response?.ok, `Extension operation failed: ${type}`); return response.data;
   };
+  for (const name of ['测试', '空分组']) {
+    await ui.locator('#add-group').click();
+    await ui.locator('#group-name').fill(name);
+    await ui.getByRole('button', { name: '创建分组', exact: true }).click();
+    await ui.getByRole('button', { name: '分组：' + name, exact: true }).waitFor();
+  }
+  verify((await call('STATE')).groups.includes('空分组') && (await call('STATE')).vault.accounts.length === 0, 'Empty group creation failed');
   await ui.locator('#add-account').click();
   await ui.locator('[name=issuer]').fill('Local fixture');
   await ui.locator('[name=username]').fill('alice@example.com');
   await ui.locator('[name=secret]').fill(SECRET);
   await ui.locator('[name=domains]').fill('127.0.0.1');
-  await ui.locator('[name=folder]').fill('测试');
+  await ui.locator('[name=folder]').selectOption('测试');
   await ui.locator('[name=labels]').fill('RFC, 自动填充');
   await ui.getByRole('button', { name: '保存账号', exact: true }).click();
   await ui.locator('.account').waitFor();
@@ -100,6 +107,14 @@ try {
   verify((await ui.locator('.privacy').textContent()).includes('没有云，不同步'), 'Local-only header copy missing');
   verify(await ui.locator('.account-actions button').count() === 1, 'Per-account delete button remains');
   checks.push('actual MV3 worker + account CRUD UI, search, labels, favorite counts and compact header');
+  await ui.reload();
+  await ui.getByRole('button', { name: '全部(1)', exact: true }).waitFor();
+  await ui.locator('#add-account').click();
+  verify(await ui.locator('#account-form [name=folder]').inputValue() === '测试', 'New-account group selection was not remembered across reload');
+  await ui.locator('#close-editor').click();
+  verify((await ui.locator('.account-group').first().textContent()) === '测试', 'Account group badge missing');
+  checks.push('empty groups persist and the new-account group select remembers the last selection across reload');
+
   const screenshotPage = await context.newPage();
   await screenshotPage.goto(`chrome-extension://${extensionId}/popup.html`);
   await screenshotPage.locator('.account').waitFor();
@@ -285,6 +300,62 @@ try {
   verify(await ui.locator('#qr-files').isEnabled(), 'Image controls stayed disabled after a decode failure');
   checks.push('multiple Google migration images, ordinary text paste, unsupported QR and corrupt-image rejection');
 
+  await ui.getByRole('button', { name: '账号', exact: true }).click();
+  await ui.locator('#add-group').click(); await ui.locator('#group-name').fill('批量组');
+  await ui.getByRole('button', { name: '创建分组', exact: true }).click();
+  await ui.getByRole('button', { name: '分组：批量组', exact: true }).waitFor();
+  const groupBefore = (await call('STATE')).vault.accounts;
+  for (const message of [
+    { type: 'GROUP_MANY', ids: [], folder: '批量组' },
+    { type: 'GROUP_MANY', ids: [groupBefore[0].id, null], folder: '批量组' },
+    { type: 'GROUP_MANY', ids: [groupBefore[0].id], folder: 'public-unknown-group' },
+    { type: 'ADD_GROUP', name: '   ' },
+  ]) {
+    const reply = await ui.evaluate(message => chrome.runtime.sendMessage(message), message);
+    verify(reply?.ok === false, 'Invalid group command was accepted');
+  }
+  verify(JSON.stringify((await call('STATE')).vault.accounts) === JSON.stringify(groupBefore), 'Invalid grouping command mutated accounts');
+  await ui.locator('#group-menu summary').click(); await ui.locator('#bulk-group').click();
+  verify(await ui.locator('#bulk-group-bar').isVisible() && await ui.locator('#apply-group').isDisabled(), 'Batch group menu did not expose an empty selection state');
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  await ui.locator('#cancel-group').click();
+  verify(await ui.locator('.select-account').count() === 0 && JSON.stringify((await call('STATE')).vault.accounts) === JSON.stringify(groupBefore), 'Cancel group mode changed account data');
+  await ui.locator('#group-menu summary').click(); await ui.locator('#bulk-group').click();
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  await ui.locator('#search').fill('paste@example.invalid');
+  await ui.getByRole('checkbox', { name: '选择 Image fixture paste@example.invalid', exact: true }).check();
+  verify(await ui.locator('#apply-group').textContent() === '应用(2)', 'Batch grouping selection count incorrect');
+  await ui.locator('#bulk-group-select').selectOption('批量组');
+  await ui.locator('#apply-group').click(); await ui.waitForFunction(() => !document.querySelector('#apply-group').disabled); await ui.locator('#search').fill('');
+  await ui.waitForFunction(() => document.querySelector('#bulk-group-bar').hidden);
+  const groupAfter = (await call('STATE')).vault.accounts;
+  verify(groupAfter.every(account => {
+    const before = groupBefore.find(x => x.id === account.id);
+    const selected = ['upload@example.invalid', 'paste@example.invalid'].includes(account.username);
+    return account.folder === (selected ? '批量组' : before.folder) && JSON.stringify({ ...account, folder: before.folder }) === JSON.stringify(before);
+  }), 'Batch grouping changed the wrong accounts or TOTP data');
+  await ui.getByRole('button', { name: '分组：批量组', exact: true }).click();
+  await ui.waitForFunction(() => document.querySelectorAll('.account').length === 2);
+  verify(await ui.locator('.account').count() === 2 && (await ui.locator('.account-group').allTextContents()).every(x => x === '批量组'), 'Group filter or right-hand group badges incorrect');
+  await ui.getByRole('button', { name: '全部(6)', exact: true }).click();
+  await ui.locator('#group-menu summary').click(); await ui.locator('#bulk-group').click();
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  await ui.locator('#bulk-group-select').selectOption(''); await ui.locator('#apply-group').click(); await ui.waitForFunction(() => !document.querySelector('#apply-group').disabled);
+  await ui.waitForFunction(() => document.querySelector('#bulk-group-bar').hidden);
+  const uploadedCard = ui.locator('.account').filter({ hasText: 'upload@example.invalid' });
+  verify(await uploadedCard.locator('.account-group').textContent() === '未分组', 'Batch grouping could not clear an account group');
+  await uploadedCard.getByRole('button', { name: '编辑 Image fixture', exact: true }).click();
+  verify(await ui.locator('#account-form [name=folder]').inputValue() === '', 'Editing an ungrouped account used the new-account default');
+  await ui.locator('#account-form [name=folder]').selectOption('批量组');
+  await ui.getByRole('button', { name: '保存账号', exact: true }).click();
+  await ui.locator('#account-dialog').waitFor({ state: 'hidden' });
+  await ui.locator('#group-menu summary').click(); await ui.locator('#bulk-group').click();
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  await ui.locator('#delete-accounts').click();
+  verify(await ui.locator('#bulk-group-bar').isHidden() && await ui.locator('.select-account:checked').count() === 0, 'Grouping and deletion shared a selection');
+  await ui.locator('#delete-accounts').click();
+  checks.push('group menu, selection cancellation, filtered batch moves, ungrouping, per-account editing and exclusive deletion mode');
+
   const encrypted = await call('BACKUP', { passphrase: PASSWORD });
   verify(!JSON.stringify(encrypted).includes(SECRET), 'Backup leaked a plaintext secret');
   const before = (await call('STATE')).vault.accounts.length;
@@ -304,6 +375,16 @@ try {
   const exported = JSON.parse(await readFile(file, 'utf8'));
   verify(exported.format === 'local-authenticator' && !JSON.stringify(exported).includes(SECRET), 'Backup download is not encrypted');
   checks.push('encrypted backup file download, bad-password rejection, merge restore');
+  await worker.evaluate(() => chrome.storage.local.remove('vault'));
+  verify((await call('STATE')).vault.accounts.length === 0 && (await call('STATE')).groups.length === 0, 'Isolated backup restore fixture did not clear');
+  verify((await call('RESTORE', { envelope: exported, passphrase: PASSWORD })).added === 6, 'Group backup failed to restore accounts');
+  verify((await call('STATE')).groups.includes('空分组') && (await call('STATE')).groups.includes('批量组'), 'Restore lost empty or populated groups');
+  await ui.reload(); await ui.getByRole('button', { name: '全部(6)', exact: true }).waitFor();
+  await ui.locator('#add-account').click();
+  verify(await ui.locator('#account-form [name=folder]').inputValue() === '批量组', 'Last selected group did not persist after backup restore and reload');
+  await ui.locator('#close-editor').click();
+  checks.push('local encrypted backup restores populated and empty groups into a fresh isolated vault');
+
 
   await ui.getByRole('button', { name: '账号', exact: true }).click();
   await ui.locator('.account').filter({ hasText: 'upload@example.invalid' }).locator('.pin').click();
@@ -396,11 +477,13 @@ try {
       try { await chrome.storage.local.get('vault'); } catch { blocked = true; }
       const privileged = await chrome.runtime.sendMessage({ type: 'BACKUP', passphrase: 'public-e2e-passphrase-only' }).catch(() => null);
       const bulkDelete = await chrome.runtime.sendMessage({ type: 'DELETE_MANY', ids: ['public-content-fixture'] }).catch(() => null);
-      return { blocked, privileged: Boolean(privileged?.ok), bulkDelete: Boolean(bulkDelete?.ok) };
+      const grouping = await chrome.runtime.sendMessage({ type: 'GROUP_MANY', ids: ['public-content-fixture'], folder: '' }).catch(() => null);
+      const addGroup = await chrome.runtime.sendMessage({ type: 'ADD_GROUP', name: 'public-denied-group' }).catch(() => null);
+      return { blocked, privileged: Boolean(privileged?.ok), bulkDelete: Boolean(bulkDelete?.ok), grouping: Boolean(grouping?.ok), addGroup: Boolean(addGroup?.ok) };
     } });
     return result.result;
   });
-  verify(security.blocked && !security.privileged && !security.bulkDelete, 'Untrusted content obtained privileged vault access');
+  verify(security.blocked && !security.privileged && !security.bulkDelete && !security.grouping && !security.addGroup, 'Untrusted content obtained privileged vault access');
   verify(errors.length === 0, 'Extension UI raised a page error');
   verify(await worker.evaluate(() => globalThis.__cloudApiCalls) === 0, 'Runtime touched Chrome cloud storage');
   checks.push('content storage isolation and privileged-message rejection');

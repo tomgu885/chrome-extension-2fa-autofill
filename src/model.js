@@ -1,6 +1,16 @@
 /** @typedef {{id:string, issuer:string, username:string, secret:string, algorithm:string, digits:number, period:number, domains:string[], folder:string, labels:string[], pinned:boolean, allowWithoutUsername:boolean}} Account */
 export const EMPTY_VAULT = { version: 1, accounts: [] };
 
+export function validateGroupName(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请填写分组名称。');
+  return value.trim();
+}
+
+/** @param {{accounts:Account[], groups?:string[]}} vault */
+export function listGroups(vault) {
+  return [...new Set([...(vault.groups ?? []), ...vault.accounts.map(x => x.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+}
+
 export function normalizeHost(value) {
   const text = value.trim().toLowerCase();
   if (!text) return '';
@@ -59,6 +69,10 @@ export function validateVault(value) {
   if (!value || value.version !== 1 || !Array.isArray(value.accounts)) throw new Error('不支持的账号库版本。');
   const accounts = value.accounts.map(validateAccount);
   if (new Set(accounts.map(x => x.id)).size !== accounts.length) throw new Error('账号库包含重复标识。');
+  if (value.groups !== undefined) {
+    if (!Array.isArray(value.groups)) throw new Error('分组列表格式无效。');
+    return { version: 1, accounts, groups: listGroups({ accounts, groups: value.groups.map(validateGroupName) }) };
+  }
   return { version: 1, accounts };
 }
 

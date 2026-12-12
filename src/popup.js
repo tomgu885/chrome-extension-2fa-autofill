@@ -8,7 +8,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => document.querySelectorAll(selector);
 let state, currentTab, folder = '', currentView = 'accounts', toastTimer;
 let imported = [], batches = new Map(), imageBusy = false;
-let deleteMode = false;
+let deleteMode = false, groupMode = false;
 const selectedIds = new Set();
 const codeCache = new Map();
 async function request(type, data = {}) {
@@ -30,16 +30,24 @@ function action(selector, callback) {
   });
 }
 function switchView(view) {
-  if (view !== 'accounts') { deleteMode = false; selectedIds.clear(); updateDeleteButton(); }
+  if (view !== 'accounts') { deleteMode = false; groupMode = false; selectedIds.clear(); updateSelectionControls(); }
+  $('#group-menu').open = false;
   currentView = view;
   $$('.view').forEach(node => { node.hidden = node.id !== `${view}-view`; });
   $$('nav button').forEach(node => { node.classList.toggle('active', node.dataset.view === view); });
   if (view === 'accounts') void renderAccounts();
 }
-function updateDeleteButton() {
+function updateSelectionControls() {
   const node = $('#delete-accounts');
   node.textContent = deleteMode ? `删除(${selectedIds.size})` : '删除';
   node.classList.toggle('active', deleteMode); node.setAttribute('aria-pressed', String(deleteMode));
+  $('#bulk-group-bar').hidden = !groupMode;
+  $('#apply-group').textContent = `应用(${selectedIds.size})`; $('#apply-group').disabled = !selectedIds.size;
+}
+function fillGroupSelect(selector, value) {
+  const select = $(selector);
+  select.replaceChildren(...['', ...state.groups].map(group => { const option = document.createElement('option'); option.value = group; option.textContent = group || '未分组'; return option; }));
+  select.value = value;
 }
 function element(tag, className, text = '') {
   const node = document.createElement(tag); node.className = className; node.textContent = text; return node;
@@ -52,13 +60,15 @@ function button(text, className, label, callback) {
 async function refresh() {
   state = await request('STATE');
   $('#autofill-toggle').checked = state.settings.autofill;
-  const folders = [...new Set(state.vault.accounts.map(x => x.folder).filter(Boolean))].sort();
-  $('#folder-options').replaceChildren(...folders.map(x => { const option = document.createElement('option'); option.value = x; return option; }));
-  if (folder && folder !== '__pinned' && !folders.includes(folder)) folder = '';
-  $('#folders').replaceChildren(...[['', `全部(${state.vault.accounts.length})`], ['__pinned', `★ 收藏(${state.vault.accounts.filter(x => x.pinned).length})`], ...folders.map(x => [x, x])].map(([value, label]) => {
+  $('#folder-options').replaceChildren(...state.groups.map(x => { const option = document.createElement('option'); option.value = x; return option; }));
+  fillGroupSelect('#account-form [name=folder]', $('#account-form [name=folder]').value);
+  fillGroupSelect('#bulk-group-select', $('#bulk-group-select').value);
+  if (folder.startsWith('group:') && !state.groups.includes(folder.slice(6))) folder = '';
+  $('#folders').replaceChildren(...[['', `全部(${state.vault.accounts.length})`], ['__pinned', `★ 收藏(${state.vault.accounts.filter(x => x.pinned).length})`]].map(([value, label]) => {
     const node = button(label, value === folder ? 'selected' : '', label, async () => { folder = value; await refresh(); });
     return node;
   }));
+  $('#group-list').replaceChildren(...state.groups.map(group => button(group, folder === `group:${group}` ? 'selected' : '', `分组：${group}`, async () => { folder = `group:${group}`; await refresh(); })));
   const permissions = $('#permission-list'); permissions.replaceChildren();
   for (const origin of state.origins) {
     const row = element('div', 'permission'); row.append(element('span', '', origin));
@@ -71,25 +81,26 @@ async function refresh() {
 async function renderAccounts() {
   if (!state) return;
   const search = $('#search').value.trim().toLowerCase();
-  const accounts = state.vault.accounts.filter(x => (!folder || (folder === '__pinned' ? x.pinned : x.folder === folder)) && [x.issuer, x.username, x.folder, ...x.labels, ...x.domains].join(' ').toLowerCase().includes(search)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.issuer.localeCompare(b.issuer));
+  const accounts = state.vault.accounts.filter(x => (!folder || (folder === '__pinned' ? x.pinned : x.folder === folder.slice(6))) && [x.issuer, x.username, x.folder, ...x.labels, ...x.domains].join(' ').toLowerCase().includes(search)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.issuer.localeCompare(b.issuer));
   $('#empty').hidden = accounts.length > 0;
   $('#empty h3').textContent = state.vault.accounts.length ? '没有匹配的账号' : '让登录更简单';
-  $('#empty p').textContent = state.vault.accounts.length ? '试试其他关键词或文件夹。' : '添加你的第一个 TOTP 账号，验证码就会在这里自动更新。';
+  $('#empty p').textContent = state.vault.accounts.length ? '试试其他关键词或分组。' : '添加你的第一个 TOTP 账号，验证码就会在这里自动更新。';
   const list = $('#account-list'); list.replaceChildren();
   for (const account of accounts) {
     const card = element('article', 'account'); card.dataset.id = account.id;
-    card.classList.toggle('selected', selectedIds.has(account.id));
+    card.classList.toggle('selected', selectedIds.has(account.id)); card.classList.toggle('group-selection', groupMode);
     const top = element('div', 'account-top'), info = element('div', 'account-info');
     info.append(element('strong', '', account.issuer || 'TOTP 账号'), element('p', '', account.username));
     info.title = `${account.issuer || 'TOTP 账号'} · ${account.username}`;
-    top.append(element('span', 'avatar', (account.issuer || account.username).slice(0, 1).toUpperCase()), info,
+    const groupBadge = element('span', `account-group${account.folder ? '' : ' ungrouped'}`, account.folder || '未分组'); groupBadge.title = account.folder || '未分组';
+    top.append(element('span', 'avatar', (account.issuer || account.username).slice(0, 1).toUpperCase()), info, groupBadge,
       button(account.pinned ? '★' : '☆', `icon-button pin ${account.pinned ? 'active' : ''}`, account.pinned ? '取消收藏' : '收藏', async () => { await request('SAVE', { account: { ...account, pinned: !account.pinned } }); await refresh(); }));
-    if (deleteMode) {
+    if (deleteMode || groupMode) {
       const select = element('input', 'select-account'); select.type = 'checkbox'; select.checked = selectedIds.has(account.id);
       select.setAttribute('aria-label', `选择 ${account.issuer || 'TOTP 账号'} ${account.username}`);
       select.addEventListener('change', () => {
         if (select.checked) selectedIds.add(account.id); else selectedIds.delete(account.id);
-        card.classList.toggle('selected', select.checked); updateDeleteButton();
+        card.classList.toggle('selected', select.checked); updateSelectionControls();
       });
       top.append(select);
     }
@@ -98,8 +109,8 @@ async function renderAccounts() {
     row.append(code, element('span', 'remaining'));
     card.append(top);
     const tags = element('div', 'tags');
-    [account.folder, ...account.labels].filter(Boolean).forEach(label => tags.append(element('span', 'tag', label)));
-    tags.title = [account.folder, ...account.labels].filter(Boolean).join(' · ');
+    account.labels.forEach(label => tags.append(element('span', 'tag', label)));
+    tags.title = account.labels.join(' · ');
     const actions = element('div', 'account-actions');
     actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)));
     row.append(actions); card.append(row);
@@ -134,6 +145,7 @@ function openEditor(account = null) {
     if (input.type === 'checkbox') input.checked = value === true;
     else input.value = Array.isArray(value) ? value.join(', ') : String(value);
   }
+  fillGroupSelect('#account-form [name=folder]', account ? account.folder : state.lastGroup);
   $('#account-dialog').showModal();
 }
 $('#account-form').addEventListener('submit', async event => {
@@ -194,17 +206,40 @@ document.addEventListener('paste', event => {
 $$('nav button').forEach(node => node.addEventListener('click', () => switchView(node.dataset.view)));
 $$('[data-go]').forEach(node => node.addEventListener('click', () => switchView(node.dataset.go)));
 $('#add-account').addEventListener('click', () => openEditor());
+$('#add-group').addEventListener('click', () => { $('#group-form').reset(); $('#group-error').textContent = ''; $('#group-dialog').showModal(); });
+$('#close-group').addEventListener('click', () => $('#group-dialog').close());
+$('#group-form').addEventListener('submit', async event => {
+  event.preventDefault(); const submit = event.currentTarget.querySelector('[type=submit]'); submit.disabled = true;
+  try { await request('ADD_GROUP', { name: $('#group-name').value }); $('#group-dialog').close(); await refresh(); toast('分组已创建'); }
+  catch (error) { $('#group-error').textContent = safeError(error); }
+  finally { submit.disabled = false; }
+});
+$('#account-form [name=folder]').addEventListener('change', async event => {
+  const value = event.target.value;
+  try { await request('LAST_GROUP', { folder: value }); state.lastGroup = value; }
+  catch (error) { toast(safeError(error), true); }
+});
+document.addEventListener('click', event => { if (!event.composedPath().includes($('#group-menu'))) $('#group-menu').open = false; });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') $('#group-menu').open = false; });
+action('#bulk-group', async () => {
+  deleteMode = false; groupMode = true; selectedIds.clear(); fillGroupSelect('#bulk-group-select', state.lastGroup); updateSelectionControls(); switchView('accounts');
+});
+action('#cancel-group', async () => { groupMode = false; selectedIds.clear(); updateSelectionControls(); await renderAccounts(); });
+action('#apply-group', async () => {
+  const result = await request('GROUP_MANY', { ids: [...selectedIds], folder: $('#bulk-group-select').value });
+  groupMode = false; selectedIds.clear(); updateSelectionControls(); await refresh(); toast(`已修改 ${result.updated} 个 MFA 的分组`);
+});
 action('#delete-accounts', async () => {
   if (!deleteMode) {
-    deleteMode = true; updateDeleteButton(); switchView('accounts'); return;
+    groupMode = false; selectedIds.clear(); deleteMode = true; updateSelectionControls(); switchView('accounts'); return;
   }
   if (!selectedIds.size) {
-    deleteMode = false; updateDeleteButton(); await renderAccounts(); return;
+    deleteMode = false; updateSelectionControls(); await renderAccounts(); return;
   }
   const ids = [...selectedIds];
   if (!confirm(`确认删除全部已选中的 ${ids.length} 个 MFA？此操作无法撤销，请确认已保留密钥或备份。`)) return;
   const result = await request('DELETE_MANY', { ids });
-  ids.forEach(id => codeCache.delete(id)); selectedIds.clear(); deleteMode = false; updateDeleteButton();
+  ids.forEach(id => codeCache.delete(id)); selectedIds.clear(); deleteMode = false; updateSelectionControls();
   await refresh(); toast(`已删除 ${result.deleted} 个 MFA`);
 });
 $('#empty-add').addEventListener('click', () => openEditor());

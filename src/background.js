@@ -1,4 +1,4 @@
-import { EMPTY_VAULT, validateAccount, mergeAccounts, matchAccount } from './model.js';
+import { EMPTY_VAULT, validateAccount, mergeAccounts, matchAccount, listGroups, validateGroupName } from './model.js';
 import { generateTOTP } from './totp.js';
 import { createBackup, openBackup } from './encryption.js';
 
@@ -8,10 +8,11 @@ const ready = Promise.all([
   chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }),
 ]);
 
-/** @returns {Promise<{version:number,accounts:import('./model.js').Account[]}>} */
+/** @returns {Promise<{version:number,accounts:import('./model.js').Account[],groups?:string[]}>} */
 async function readVault() {
-  const data = /** @type {{vault?:{version:number,accounts:import('./model.js').Account[]}}} */ (await chrome.storage.local.get('vault'));
-  return data.vault ?? structuredClone(EMPTY_VAULT);
+  const data = /** @type {{vault?:{version:number,accounts:import('./model.js').Account[],groups?:string[]}}} */ (await chrome.storage.local.get('vault'));
+  const vault = data.vault ?? structuredClone(EMPTY_VAULT);
+  return { ...vault, groups: listGroups(vault) };
 }
 async function saveVault(vault) { await chrome.storage.local.set({ vault }); }
 
@@ -66,15 +67,35 @@ async function handleUI(message) {
   const vault = await readVault();
   switch (message.type) {
     case 'STATE': {
-      const { settings = defaults } = await chrome.storage.local.get('settings');
+      const { settings = defaults, lastGroup = '' } = await chrome.storage.local.get(['settings', 'lastGroup']);
       const { origins = [] } = await chrome.permissions.getAll();
-      return { vault, settings, origins };
+      return { vault, settings, origins, groups: listGroups(vault), lastGroup };
     }
     case 'SAVE': {
       const account = validateAccount(message.account);
       const index = vault.accounts.findIndex(x => x.id === account.id);
       if (index < 0) vault.accounts.push(account); else vault.accounts[index] = account;
+      vault.groups = listGroups(vault);
       await saveVault(vault); return null;
+    }
+    case 'ADD_GROUP': {
+      const name = validateGroupName(message.name);
+      vault.groups = listGroups({ accounts: vault.accounts, groups: [...(vault.groups ?? []), name] });
+      await saveVault(vault); return { name };
+    }
+    case 'LAST_GROUP': {
+      if (typeof message.folder !== 'string' || (message.folder && !listGroups(vault).includes(message.folder))) throw new Error('请选择已有分组。');
+      await chrome.storage.local.set({ lastGroup: message.folder }); return null;
+    }
+    case 'GROUP_MANY': {
+      if (!Array.isArray(message.ids) || !message.ids.length || !message.ids.every(id => typeof id === 'string' && id.length)) throw new Error('请选择要修改分组的 MFA。');
+      if (typeof message.folder !== 'string' || (message.folder && !listGroups(vault).includes(message.folder))) throw new Error('请选择已有分组。');
+      const ids = new Set(message.ids); let updated = 0;
+      vault.accounts = vault.accounts.map(account => {
+        if (!ids.has(account.id)) return account;
+        updated++; return { ...account, folder: message.folder };
+      });
+      await saveVault(vault); return { updated };
     }
     case 'DELETE':
       vault.accounts = vault.accounts.filter(x => x.id !== message.id);
@@ -88,7 +109,7 @@ async function handleUI(message) {
     case 'IMPORT': {
       if (!Array.isArray(message.accounts) || !message.accounts.length) throw new Error('没有可导入的账号。');
       const result = mergeAccounts(vault.accounts, message.accounts.map(validateAccount));
-      await saveVault({ version: 1, accounts: result.accounts }); return { added: result.added };
+      await saveVault({ version: 1, accounts: result.accounts, groups: listGroups({ accounts: result.accounts, groups: vault.groups }) }); return { added: result.added };
     }
     case 'SETTINGS':
       await chrome.storage.local.set({ settings: { autofill: message.autofill === true } }); return null;
@@ -96,7 +117,7 @@ async function handleUI(message) {
     case 'RESTORE': {
       const imported = await openBackup(message.envelope, message.passphrase);
       const result = mergeAccounts(vault.accounts, imported.accounts);
-      await saveVault({ version: 1, accounts: result.accounts }); return { added: result.added };
+      await saveVault({ version: 1, accounts: result.accounts, groups: listGroups({ accounts: result.accounts, groups: [...(vault.groups ?? []), ...(imported.groups ?? [])] }) }); return { added: result.added };
     }
     case 'REGISTER': await registerSites(); return null;
     default: throw new Error('不支持的操作。');
