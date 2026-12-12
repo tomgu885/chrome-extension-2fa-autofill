@@ -8,6 +8,8 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => document.querySelectorAll(selector);
 let state, currentTab, folder = '', currentView = 'accounts', toastTimer;
 let imported = [], batches = new Map(), imageBusy = false;
+let deleteMode = false;
+const selectedIds = new Set();
 const codeCache = new Map();
 async function request(type, data = {}) {
   const response = await chrome.runtime.sendMessage({ type, ...data });
@@ -28,10 +30,16 @@ function action(selector, callback) {
   });
 }
 function switchView(view) {
+  if (view !== 'accounts') { deleteMode = false; selectedIds.clear(); updateDeleteButton(); }
   currentView = view;
   $$('.view').forEach(node => { node.hidden = node.id !== `${view}-view`; });
   $$('nav button').forEach(node => { node.classList.toggle('active', node.dataset.view === view); });
   if (view === 'accounts') void renderAccounts();
+}
+function updateDeleteButton() {
+  const node = $('#delete-accounts');
+  node.textContent = deleteMode ? `删除(${selectedIds.size})` : '删除';
+  node.classList.toggle('active', deleteMode); node.setAttribute('aria-pressed', String(deleteMode));
 }
 function element(tag, className, text = '') {
   const node = document.createElement(tag); node.className = className; node.textContent = text; return node;
@@ -43,12 +51,11 @@ function button(text, className, label, callback) {
 }
 async function refresh() {
   state = await request('STATE');
-  $('#count').textContent = String(state.vault.accounts.length);
   $('#autofill-toggle').checked = state.settings.autofill;
   const folders = [...new Set(state.vault.accounts.map(x => x.folder).filter(Boolean))].sort();
   $('#folder-options').replaceChildren(...folders.map(x => { const option = document.createElement('option'); option.value = x; return option; }));
   if (folder && folder !== '__pinned' && !folders.includes(folder)) folder = '';
-  $('#folders').replaceChildren(...[['', '全部'], ['__pinned', '★ 置顶'], ...folders.map(x => [x, x])].map(([value, label]) => {
+  $('#folders').replaceChildren(...[['', `全部(${state.vault.accounts.length})`], ['__pinned', `★ 收藏(${state.vault.accounts.filter(x => x.pinned).length})`], ...folders.map(x => [x, x])].map(([value, label]) => {
     const node = button(label, value === folder ? 'selected' : '', label, async () => { folder = value; await refresh(); });
     return node;
   }));
@@ -71,11 +78,21 @@ async function renderAccounts() {
   const list = $('#account-list'); list.replaceChildren();
   for (const account of accounts) {
     const card = element('article', 'account'); card.dataset.id = account.id;
+    card.classList.toggle('selected', selectedIds.has(account.id));
     const top = element('div', 'account-top'), info = element('div', 'account-info');
     info.append(element('strong', '', account.issuer || 'TOTP 账号'), element('p', '', account.username));
     info.title = `${account.issuer || 'TOTP 账号'} · ${account.username}`;
     top.append(element('span', 'avatar', (account.issuer || account.username).slice(0, 1).toUpperCase()), info,
-      button(account.pinned ? '★' : '☆', `icon-button pin ${account.pinned ? 'active' : ''}`, account.pinned ? '取消置顶' : '置顶', async () => { await request('SAVE', { account: { ...account, pinned: !account.pinned } }); await refresh(); }));
+      button(account.pinned ? '★' : '☆', `icon-button pin ${account.pinned ? 'active' : ''}`, account.pinned ? '取消收藏' : '收藏', async () => { await request('SAVE', { account: { ...account, pinned: !account.pinned } }); await refresh(); }));
+    if (deleteMode) {
+      const select = element('input', 'select-account'); select.type = 'checkbox'; select.checked = selectedIds.has(account.id);
+      select.setAttribute('aria-label', `选择 ${account.issuer || 'TOTP 账号'} ${account.username}`);
+      select.addEventListener('change', () => {
+        if (select.checked) selectedIds.add(account.id); else selectedIds.delete(account.id);
+        card.classList.toggle('selected', select.checked); updateDeleteButton();
+      });
+      top.append(select);
+    }
     const row = element('div', 'code-row');
     const code = button('••• •••', 'code', `复制 ${account.issuer || account.username} 验证码`, async () => { await navigator.clipboard.writeText(await generateTOTP(account)); toast('验证码已复制'); });
     row.append(code, element('span', 'remaining'));
@@ -84,10 +101,7 @@ async function renderAccounts() {
     [account.folder, ...account.labels].filter(Boolean).forEach(label => tags.append(element('span', 'tag', label)));
     tags.title = [account.folder, ...account.labels].filter(Boolean).join(' · ');
     const actions = element('div', 'account-actions');
-    actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)), button('删除', 'danger', `删除 ${account.issuer || account.username}`, async () => {
-      if (!confirm('删除此账号？请确认你已保留密钥或备份。')) return;
-      await request('DELETE', { id: account.id }); codeCache.delete(account.id); await refresh(); toast('账号已删除');
-    }));
+    actions.append(button('编辑', '', `编辑 ${account.issuer || account.username}`, () => openEditor(account)));
     row.append(actions); card.append(row);
     if (tags.children.length) card.append(tags);
     const progress = element('div', 'progress'); progress.append(element('div', ''));
@@ -180,6 +194,19 @@ document.addEventListener('paste', event => {
 $$('nav button').forEach(node => node.addEventListener('click', () => switchView(node.dataset.view)));
 $$('[data-go]').forEach(node => node.addEventListener('click', () => switchView(node.dataset.go)));
 $('#add-account').addEventListener('click', () => openEditor());
+action('#delete-accounts', async () => {
+  if (!deleteMode) {
+    deleteMode = true; updateDeleteButton(); switchView('accounts'); return;
+  }
+  if (!selectedIds.size) {
+    deleteMode = false; updateDeleteButton(); await renderAccounts(); return;
+  }
+  const ids = [...selectedIds];
+  if (!confirm(`确认删除全部已选中的 ${ids.length} 个 MFA？此操作无法撤销，请确认已保留密钥或备份。`)) return;
+  const result = await request('DELETE_MANY', { ids });
+  ids.forEach(id => codeCache.delete(id)); selectedIds.clear(); deleteMode = false; updateDeleteButton();
+  await refresh(); toast(`已删除 ${result.deleted} 个 MFA`);
+});
 $('#empty-add').addEventListener('click', () => openEditor());
 $('#close-editor').addEventListener('click', () => $('#account-dialog').close());
 $('#search').addEventListener('input', () => { void renderAccounts(); });

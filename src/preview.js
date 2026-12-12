@@ -15,6 +15,7 @@ globalThis.chrome = {
         case 'STATE': data = { vault, settings, origins: ['https://github.com/*'] }; break;
         case 'SAVE': { const item = validateAccount(message.account); vault.accounts = [...vault.accounts.filter(x => x.id !== item.id), item]; break; }
         case 'DELETE': vault.accounts = vault.accounts.filter(x => x.id !== message.id); break;
+        case 'DELETE_MANY': { const before = vault.accounts.length; vault.accounts = vault.accounts.filter(x => !message.ids.includes(x.id)); data = { deleted: before - vault.accounts.length }; break; }
         case 'SETTINGS': settings = { autofill: message.autofill }; break;
         case 'IMPORT': { const result = mergeAccounts(vault.accounts, message.accounts); vault.accounts = result.accounts; data = { added: result.added }; break; }
         case 'BACKUP': data = await createBackup(vault, message.passphrase); break;

@@ -94,7 +94,12 @@ try {
   await ui.locator('#empty').waitFor({ state: 'visible' });
   await ui.locator('#search').fill('');
   await ui.locator('.account').waitFor();
-  checks.push('actual MV3 worker + account CRUD UI, search, labels and pin');
+  verify(await ui.getByRole('button', { name: '全部(1)', exact: true }).isVisible(), 'All-account count missing');
+  verify(await ui.getByRole('button', { name: '★ 收藏(1)', exact: true }).isVisible(), 'Favorite count did not update after pinning');
+  verify(await ui.locator('.header-actions #add-account').count() === 1 && await ui.locator('#accounts-view h2, #count, .privacy-end').count() === 0, 'Account header was not compacted');
+  verify((await ui.locator('.privacy').textContent()).includes('没有云，不同步'), 'Local-only header copy missing');
+  verify(await ui.locator('.account-actions button').count() === 1, 'Per-account delete button remains');
+  checks.push('actual MV3 worker + account CRUD UI, search, labels, favorite counts and compact header');
   const screenshotPage = await context.newPage();
   await screenshotPage.goto(`chrome-extension://${extensionId}/popup.html`);
   await screenshotPage.locator('.account').waitFor();
@@ -192,7 +197,7 @@ try {
   await ui.locator('#import-folder').fill('链接测试');
   await ui.locator('#import-domains').fill('127.0.0.1');
   await ui.locator('#confirm-import').click();
-  await ui.waitForFunction(() => document.querySelector('#count')?.textContent === '2');
+  await ui.getByRole('button', { name: '\u5168\u90e8(2)', exact: true }).waitFor();
   const linked = (await call('STATE')).vault.accounts.find(x => x.username === 'admin');
   verify(linked?.issuer === 'MyAdmin' && linked.domains.includes('127.0.0.1') && linked.folder === '链接测试', 'TOTP link did not preserve account and site metadata');
   checks.push('otpauth totp issuer:username link input, preview, confirmation, and persisted account');
@@ -207,7 +212,7 @@ try {
   await ui.waitForFunction(() => document.querySelector('#batch-status').textContent.includes('2 / 2'));
   verify(await ui.locator('#confirm-import').isEnabled(), 'Complete Google migration remained blocked');
   await ui.locator('#confirm-import').click();
-  await ui.waitForFunction(() => document.querySelector('#count')?.textContent === '4');
+  await ui.getByRole('button', { name: '\u5168\u90e8(4)', exact: true }).waitFor();
   checks.push('Google migration text-link batch waits for all parts and imports all accounts');
 
   const imageURI = username => {
@@ -221,7 +226,7 @@ try {
   verify((await ui.locator('#import-accounts').textContent()).includes('upload@example.invalid'), 'Uploaded transparent QR did not decode');
   verify((await call('STATE')).vault.accounts.length === 4, 'Image upload saved accounts before confirmation');
   await ui.locator('#confirm-import').click();
-  await ui.waitForFunction(() => document.querySelector('#count').textContent === '5');
+  await ui.getByRole('button', { name: '\u5168\u90e8(5)', exact: true }).waitFor();
   checks.push('local image upload decodes transparent QR, previews metadata, and saves only after confirmation');
 
   // Dispatch a clipboard event in the isolated browser; never read or change the OS clipboard.
@@ -255,7 +260,7 @@ try {
   await ui.waitForFunction(() => document.querySelector('#import-accounts').textContent.includes('paste@example.invalid'));
   verify((await call('STATE')).vault.accounts.length === 5, 'Pasted image saved accounts before confirmation');
   await ui.locator('#confirm-import').click();
-  await ui.waitForFunction(() => document.querySelector('#count').textContent === '6');
+  await ui.getByRole('button', { name: '\u5168\u90e8(6)', exact: true }).waitFor();
   verify((await call('STATE')).vault.accounts.some(x => x.username === 'paste@example.invalid'), 'Pasted QR account did not persist');
   checks.push('image paste event decodes QR embedded in a larger image; import view only and explicit confirmation');
 
@@ -300,6 +305,66 @@ try {
   verify(exported.format === 'local-authenticator' && !JSON.stringify(exported).includes(SECRET), 'Backup download is not encrypted');
   checks.push('encrypted backup file download, bad-password rejection, merge restore');
 
+  await ui.getByRole('button', { name: '账号', exact: true }).click();
+  await ui.locator('.account').filter({ hasText: 'upload@example.invalid' }).locator('.pin').click();
+  await ui.getByRole('button', { name: '★ 收藏(2)', exact: true }).waitFor();
+  const bulkBefore = (await call('STATE')).vault.accounts;
+  for (const ids of [[], 'invalid', [bulkBefore[0].id, null]]) {
+    const reply = await ui.evaluate(ids => chrome.runtime.sendMessage({ type: 'DELETE_MANY', ids }), ids);
+    verify(reply?.ok === false && (await call('STATE')).vault.accounts.length === 6, 'Invalid bulk delete mutated the vault');
+  }
+  await ui.locator('#delete-accounts').click();
+  verify(await ui.locator('.select-account').count() === 6 && await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'true', 'Delete mode did not expose checkboxes');
+  verify(await ui.locator('#delete-accounts').textContent() === '删除(0)', 'Zero selection count missing');
+  await ui.locator('#delete-accounts').click();
+  verify(await ui.locator('.select-account').count() === 0 && await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'false', 'Zero-selection second click did not exit delete mode');
+  await ui.locator('#delete-accounts').click();
+  await ui.getByRole('button', { name: '导入', exact: true }).click();
+  verify(await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'false', 'Leaving accounts did not reset delete mode');
+  await ui.getByRole('button', { name: '账号', exact: true }).click();
+  await ui.locator('#delete-accounts').click();
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  verify(await ui.locator('#delete-accounts').textContent() === '删除(1)', 'Selection count did not increment');
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).uncheck();
+  verify(await ui.locator('#delete-accounts').textContent() === '删除(0)', 'Selection count did not decrement');
+  await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
+  await ui.locator('#search').fill('paste@example.invalid');
+  await ui.getByRole('checkbox', { name: '选择 Image fixture paste@example.invalid', exact: true }).check();
+  verify(await ui.locator('#delete-accounts').textContent() === '删除(2)', 'Selections across search results were lost');
+  await ui.locator('#search').fill('');
+  const cancelled = ui.waitForEvent('dialog');
+  const cancellingClick = ui.locator('#delete-accounts').click();
+  const cancelledDialog = await cancelled;
+  verify(cancelledDialog.type() === 'confirm' && cancelledDialog.message().includes('2'), 'Bulk delete confirmation count missing');
+  await cancelledDialog.dismiss(); await cancellingClick;
+  verify((await call('STATE')).vault.accounts.length === 6 && await ui.locator('.select-account:checked').count() === 2, 'Cancelled confirmation deleted accounts or cleared selection');
+  await worker.evaluate(() => {
+    globalThis.__bulkVaultWrites = 0;
+    const original = chrome.storage.local.set;
+    chrome.storage.local.set = async data => {
+      if (Object.hasOwn(data, 'vault')) globalThis.__bulkVaultWrites++;
+      try { return await original.call(chrome.storage.local, data); } catch (error) { globalThis.__bulkStorageError = error.name; throw error; }
+    };
+    globalThis.__restoreVaultWrites = () => { chrome.storage.local.set = original; };
+  });
+  const confirming = ui.waitForEvent('dialog');
+  const deletingClick = ui.locator('#delete-accounts').click();
+  const confirmedDialog = await confirming;
+  await confirmedDialog.accept(); await deletingClick;
+  await ui.waitForFunction(() => !document.querySelector('#delete-accounts').disabled);
+  const deletionCount = (await call('STATE')).vault.accounts.length;
+  const deletionDiagnostics = { count: deletionCount, storage: await worker.evaluate(() => ({ writes: globalThis.__bulkVaultWrites, error: globalThis.__bulkStorageError ?? null })), notice: await ui.locator('#toast').textContent() };
+  verify(deletionCount === 4, 'Confirmed bulk deletion failed: ' + JSON.stringify(deletionDiagnostics));
+  await ui.getByRole('button', { name: '全部(4)', exact: true }).waitFor();
+  const bulkAfter = (await call('STATE')).vault.accounts;
+  const expectedIds = bulkBefore.filter(x => !['upload@example.invalid', 'paste@example.invalid'].includes(x.username)).map(x => x.id).sort();
+  verify(JSON.stringify(bulkAfter.map(x => x.id).sort()) === JSON.stringify(expectedIds), 'Bulk delete removed the wrong accounts');
+  verify(await worker.evaluate(() => globalThis.__bulkVaultWrites) === 1, 'Bulk delete did not save the vault atomically');
+  await worker.evaluate(() => globalThis.__restoreVaultWrites());
+  verify(await ui.locator('.select-account').count() === 0 && await ui.locator('#delete-accounts').getAttribute('aria-pressed') === 'false', 'Successful deletion did not reset selection mode');
+  verify(await ui.getByRole('button', { name: '★ 收藏(1)', exact: true }).isVisible(), 'Favorite count did not decrement after deleting a favorite');
+  checks.push('bulk selection toggle, zero-selection exit, search persistence, confirmation cancellation and exact atomic deletion');
+
   verify(await ui.locator('[id*="sync"]').count() === 0, 'Cloud sync controls are still present');
   for (const type of ['SYNC_UNLOCK', 'SYNC_UPLOAD', 'SYNC_DOWNLOAD', 'SYNC_LOCK']) {
     const response = await ui.evaluate(message => chrome.runtime.sendMessage(message), { type, passphrase: PASSWORD });
@@ -330,11 +395,12 @@ try {
       let blocked = false;
       try { await chrome.storage.local.get('vault'); } catch { blocked = true; }
       const privileged = await chrome.runtime.sendMessage({ type: 'BACKUP', passphrase: 'public-e2e-passphrase-only' }).catch(() => null);
-      return { blocked, privileged: Boolean(privileged?.ok) };
+      const bulkDelete = await chrome.runtime.sendMessage({ type: 'DELETE_MANY', ids: ['public-content-fixture'] }).catch(() => null);
+      return { blocked, privileged: Boolean(privileged?.ok), bulkDelete: Boolean(bulkDelete?.ok) };
     } });
     return result.result;
   });
-  verify(security.blocked && !security.privileged, 'Untrusted content obtained privileged vault access');
+  verify(security.blocked && !security.privileged && !security.bulkDelete, 'Untrusted content obtained privileged vault access');
   verify(errors.length === 0, 'Extension UI raised a page error');
   verify(await worker.evaluate(() => globalThis.__cloudApiCalls) === 0, 'Runtime touched Chrome cloud storage');
   checks.push('content storage isolation and privileged-message rejection');

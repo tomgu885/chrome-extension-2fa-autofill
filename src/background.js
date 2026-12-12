@@ -79,6 +79,12 @@ async function handleUI(message) {
     case 'DELETE':
       vault.accounts = vault.accounts.filter(x => x.id !== message.id);
       await saveVault(vault); return null;
+    case 'DELETE_MANY': {
+      if (!Array.isArray(message.ids) || !message.ids.length || !message.ids.every(id => typeof id === 'string' && id.length)) throw new Error('请选择要删除的 MFA。');
+      const ids = new Set(message.ids), before = vault.accounts.length;
+      vault.accounts = vault.accounts.filter(x => !ids.has(x.id));
+      await saveVault(vault); return { deleted: before - vault.accounts.length };
+    }
     case 'IMPORT': {
       if (!Array.isArray(message.accounts) || !message.accounts.length) throw new Error('没有可导入的账号。');
       const result = mergeAccounts(vault.accounts, message.accounts.map(validateAccount));
