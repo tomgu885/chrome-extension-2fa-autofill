@@ -1,8 +1,8 @@
 (() => {
   if (globalThis.__localAuthenticator) return;
   globalThis.__localAuthenticator = true;
-  let busy = false, timer;
-  const filled = new WeakSet();
+  let busy = false, timer, refreshTimer;
+  const filled = new WeakMap();
   const visible = input => !input.disabled && !input.readOnly && input.type !== 'hidden' && input.getClientRects().length > 0 && getComputedStyle(input).visibility !== 'hidden';
   const usernameInputs = () => [...document.querySelectorAll('input')].filter(input => /^(email|text|search|tel)$/.test(input.type) && (/username|email/i.test(`${input.autocomplete} ${input.name} ${input.id}`) || input.type === 'email'));
   function usernames() {
@@ -30,25 +30,41 @@
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    filled.add(input);
+    const tint = `color-mix(in srgb, ${getComputedStyle(input).backgroundColor} 65%, #34d399)`;
+    input.animate({ backgroundColor: [tint, tint] }, 3000);
   }
   async function scan() {
     if (busy || document.visibilityState === 'hidden') return;
     const targets = fields();
-    if (!targets.length || targets.some(x => x.value || filled.has(x))) return;
+    if (!targets.length) return;
+    const previous = filled.get(targets[0]);
+    if (previous && Date.now() < previous.expiresAt) return;
+    // All digits of a split field must still belong to the same untouched fill.
+    const unchanged = () => !previous?.edited && targets.every(input => filled.get(input) === previous)
+      && targets.map(input => input.value).join('') === (previous?.code ?? '');
+    if (!unchanged()) return;
     busy = true;
     try {
       const response = await chrome.runtime.sendMessage({ type: 'GET_CODE', usernames: usernames() });
-      const code = response?.ok && response.data?.code;
-      if (!code || targets.some(x => !x.isConnected || x.value)) return;
-      if (targets.length === 1) {
-        if (targets[0].maxLength > 0 && targets[0].maxLength < code.length) return;
-        setValue(targets[0], code);
-      } else if (targets.length === code.length) targets.forEach((input, i) => setValue(input, code[i]));
+      const next = response?.ok && response.data;
+      if (!next || !unchanged() || targets.some(input => !input.isConnected || !visible(input))) return;
+      const single = targets.length === 1;
+      if (single ? targets[0].maxLength > 0 && targets[0].maxLength < next.code.length : targets.length !== next.code.length) return;
+      targets.forEach((input, i) => {
+        filled.set(input, next);
+        if (next.code !== previous?.code) setValue(input, single ? next.code : next.code[i]);
+      });
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(scan, next.expiresAt - Date.now());
     } catch { /* Extension reload or removed permission; leave the form untouched. */ }
     finally { busy = false; }
   }
-  document.addEventListener('input', remember, true);
+  document.addEventListener('input', event => {
+    const previous = filled.get(event.target);
+    if (event.isTrusted && previous) previous.edited = true;
+    remember();
+  }, true);
+  document.addEventListener('visibilitychange', scan);
   document.addEventListener('change', remember, true);
   document.addEventListener('submit', remember, true);
   new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(scan, 180); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['type', 'autocomplete', 'class', 'style', 'hidden'] });

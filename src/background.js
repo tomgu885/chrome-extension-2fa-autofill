@@ -59,8 +59,10 @@ async function handleContent(message, sender) {
   const account = matchAccount((await readVault()).accounts, url.hostname, names);
   if (!account) return null;
   // Let the page retry after a period boundary instead of filling a near-expired code.
-  if (account.period - (Date.now() / 1000 % account.period) < 4) return null;
-  return { code: await generateTOTP(account) };
+  const now = Date.now(), period = account.period * 1000;
+  const expiresAt = now - now % period + period;
+  if (expiresAt - now < 4000) return null;
+  return { code: await generateTOTP(account, now), expiresAt };
 }
 
 async function handleUI(message) {

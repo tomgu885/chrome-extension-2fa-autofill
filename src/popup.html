@@ -29,7 +29,7 @@
         <div class="panel"><div class="panel-title"><span class="panel-icon">↓</span><div><h3>加密备份</h3><p>把账号安全地保存在自己的文件中。</p></div></div><label class="field">加密口令（至少 12 个字符）<input id="backup-passphrase" type="password" autocomplete="new-password" minlength="12" placeholder="使用独立的长口令"></label><label class="field">再次输入口令<input id="backup-confirm" type="password" autocomplete="new-password"></label><button id="export-backup" class="primary full">导出加密备份</button><div class="divider">恢复已有备份</div><label class="field">选择加密备份文件<input id="backup-file" type="file" accept=".json,application/json"></label><label class="field">备份口令<input id="restore-passphrase" type="password" autocomplete="off"></label><button id="restore-backup" class="secondary full">解密并合并账号</button><p class="hint">恢复会保留本地账号，跳过重复项。</p></div>
       </section>
       <section id="settings-view" class="view" hidden>
-        <h2>按你的方式使用</h2><div class="panel"><label class="toggle-row"><div><strong>自动填充验证码</strong><p>在授权网站上识别并填入 TOTP。</p></div><input id="autofill-toggle" type="checkbox" role="switch"></label></div>
+        <h2>按你的方式使用</h2><div class="panel"><label class="toggle-row"><div><strong>自动填充验证码</strong><p>在授权网站上填入并更新验证码，手动修改后停止更新。</p></div><input id="autofill-toggle" type="checkbox" role="switch"></label></div>
         <div class="panel"><h3>已授权的网站</h3><div id="permission-list"></div><p class="hint">在目标网站打开扩展，点击“启用填充”授权。另需在账号中填写完整主机名。子域名分别配置。</p></div>
         <div class="panel"><h3>设备上的数据</h3><p class="description">密钥保存在此 Chrome 用户资料的本地扩展存储中，本地存储不另设口令锁。备份文件采用 AES-256-GCM 加密。账号与备份不会由扩展上传。</p><p class="description">无账号注册、广告、统计或许可证校验。卸载扩展会移除本地账号，请先导出备份。</p></div>
       </section>
