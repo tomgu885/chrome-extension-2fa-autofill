@@ -376,8 +376,21 @@ try {
   verify(await batchGroup.textContent() === '批量组(2)', 'Group count did not reflect both moved accounts');
   await batchGroup.click();
   await ui.waitForFunction(() => document.querySelectorAll('.account').length === 2);
+  await ui.reload();
+  await batchGroup.waitFor();
+  verify(await batchGroup.evaluate(node => node.classList.contains('selected')), 'Reopening did not restore the selected group');
   verify(await ui.locator('.account').count() === 2 && (await ui.locator('.account-group').allTextContents()).every(x => x === '批量组'), 'Group filter or right-hand group badges incorrect');
-  await ui.getByRole('button', { name: '全部(6)', exact: true }).click();
+  await ui.locator('#add-account').click();
+  verify(await ui.locator('#account-form [name=folder]').inputValue() === '测试', 'List filter changed the new-account group default');
+  await ui.locator('#close-editor').click();
+  for (const [label, count] of [['★ 收藏(1)', 1], ['全部(6)', 6]]) {
+    await ui.getByRole('button', { name: label, exact: true }).click();
+    await ui.locator('#folders .selected').filter({ hasText: label }).waitFor();
+    await ui.reload();
+    await ui.locator('#folders .selected').waitFor();
+    verify(await ui.locator('#folders .selected').textContent() === label && await ui.locator('.account').count() === count, 'Reopening did not restore the selected account filter');
+  }
+  checks.push('group, favorites and all filters persist independently of the new-account group default');
   await ui.locator('#group-menu summary').click(); await ui.locator('#bulk-group').click();
   await ui.getByRole('checkbox', { name: '选择 Image fixture upload@example.invalid', exact: true }).check();
   await ui.locator('#bulk-group-select').selectOption(''); await ui.locator('#apply-group').click(); await ui.waitForFunction(() => !document.querySelector('#apply-group').disabled);

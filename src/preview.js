@@ -8,6 +8,7 @@ let vault = { version: 1, accounts: [
 ] };
 let settings = { autofill: true }, groups = listGroups(vault), lastGroup = '';
 globalThis.chrome = {
+  storage: { local: { get: async () => ({}), set: async () => {} } },
   runtime: { getURL: x => x, async sendMessage(message) {
     let data = null;
     try {

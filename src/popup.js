@@ -57,6 +57,11 @@ function button(text, className, label, callback) {
   node.addEventListener('click', () => { Promise.resolve(callback()).catch(error => toast(safeError(error), true)); });
   return node;
 }
+async function selectFilter(value) {
+  await chrome.storage.local.set({ lastFilter: value });
+  folder = value;
+  await refresh();
+}
 async function refresh() {
   state = await request('STATE');
   $('#autofill-toggle').checked = state.settings.autofill;
@@ -65,8 +70,7 @@ async function refresh() {
   fillGroupSelect('#bulk-group-select', $('#bulk-group-select').value);
   if (folder.startsWith('group:') && !state.groups.includes(folder.slice(6))) folder = '';
   $('#folders').replaceChildren(...[['', `全部(${state.vault.accounts.length})`], ['__pinned', `★ 收藏(${state.vault.accounts.filter(x => x.pinned).length})`]].map(([value, label]) => {
-    const node = button(label, value === folder ? 'selected' : '', label, async () => { folder = value; await refresh(); });
-    return node;
+    return button(label, value === folder ? 'selected' : '', label, () => selectFilter(value));
   }));
   const groupCounts = new Map();
   for (const account of state.vault.accounts) {
@@ -74,7 +78,7 @@ async function refresh() {
   }
   $('#group-list').replaceChildren(...state.groups.map(group => {
     const value = `group:${group}`, count = `(${groupCounts.get(group) ?? 0})`;
-    const node = button(count, folder === value ? 'selected' : '', `分组：${group}${count}`, async () => { folder = value; await refresh(); });
+    const node = button(count, folder === value ? 'selected' : '', `分组：${group}${count}`, () => selectFilter(value));
     node.prepend(element('span', 'group-name', group));
     return node;
   }));
@@ -319,7 +323,10 @@ action('#enable-site', async () => {
 });
 
 async function init() {
+  const { lastFilter } = await chrome.storage.local.get('lastFilter');
+  if (typeof lastFilter === 'string' && (lastFilter === '__pinned' || lastFilter.startsWith('group:'))) folder = lastFilter;
   await refresh();
+  $('#group-list .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (currentTab?.url && /^https?:/.test(currentTab.url)) {
     const url = new URL(currentTab.url); $('#current-site').textContent = url.hostname; $('#enable-site').disabled = false;
